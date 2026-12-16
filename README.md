@@ -49,4 +49,5 @@ or `from mcp.server.fastmcp import FastMCP`. mcp 2.x renamed FastMCP to
 
 - `mcptester.py`: the MCP client and web server
 - `mcpserver.py`: sample MCP server
+- `Sample-MCP-Servers/mcp_server.py`: a document MCP server from the Claude Academy MCP course (tools, resources and a prompt). Try it with `uv run mcptester.py Sample-MCP-Servers/mcp_server.py port.id=8088`
 - `pyproject.toml`, `uv.lock`: project and dependencies (`mcp`)
