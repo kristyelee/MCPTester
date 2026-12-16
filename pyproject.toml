@@ -1,0 +1,9 @@
+[project]
+name = "mcptester"
+version = "0.1.0"
+description = "Web client for testing MCP server tools"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "mcp>=1.26,<2",
+]
