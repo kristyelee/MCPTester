@@ -1,15 +1,21 @@
 # Author: Kristy Lee
-# Generated with Claude Code 2.1.348 (Claude Opus 5.5)
+# Generated with Claude Code 2.1.358 (Claude Opus 5.6)
 
 """MCPTester: a small web client for trying out the tools of an MCP server.
 
-It starts the given MCP server script over stdio, reads its list of tools
-(name, description and input JSON schema), its resources and resource
-templates, and its prompts, and serves a web page on http://localhost:<port>
-where every tool can be called, every resource read and every prompt fetched.
+It connects to an MCP server, reads its list of tools (name, description and
+input JSON schema), its resources and resource templates, and its prompts, and
+serves a web page on http://localhost:<port> where every tool can be called,
+every resource read and every prompt fetched.
 
 Usage:
-    uv run mcptester.py mcpserver.py port.id=8088
+    uv run mcptester.py mcpserver.py port.id=8088                 (stdio)
+    uv run mcptester.py mcpserver.py --mcp port.id=8088           (Streamable HTTP)
+    uv run mcptester.py mcpserver.py --sse port.id=8088           (HTTP+SSE)
+    uv run mcptester.py --mcp http://localhost:9000 port.id=8088  (server already running)
+
+port.id is the port of the web page. The address after --mcp or --sse is the
+MCP server's own address, https://localhost:8000 when left out.
 """
 
 from __future__ import annotations
@@ -17,51 +23,204 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import re
+import signal
+import socket
+import ssl
+import subprocess
 import sys
 import threading
+import time
 from contextlib import AsyncExitStack
+from dataclasses import dataclass, field
 from html import escape
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
+from urllib.parse import urlsplit
 
 from mcp import ClientSession, StdioServerParameters
+from mcp.client.sse import sse_client
 from mcp.client.stdio import stdio_client
+from mcp.client.streamable_http import streamable_http_client
+
+# The HTTP library the mcp package uses: httpx2 in mcp 2.x, httpx in 1.x.
+try:
+    import httpx2 as httpx
+except ImportError:
+    import httpx
 
 DEFAULT_PORT = 8088
+DEFAULT_SERVER_PORT = 8000  # for --mcp and --sse
 CALL_TIMEOUT_SECONDS = 120
+SERVER_START_TIMEOUT_SECONDS = 30
+TRANSPORT_NAMES = {"stdio": "stdio", "mcp": "Streamable HTTP", "sse": "HTTP+SSE"}
+LOCAL_HOSTS = ("localhost", "127.0.0.1", "::1")
 
 
 # ---------------------------------------------------------------------------
 # Command line
 # ---------------------------------------------------------------------------
 
-def parse_args(argv: list[str]) -> tuple[str, list[str], int]:
-    """Return (server_script, extra_server_args, port).
+USAGE = """\
+usage: uv run mcptester.py [<mcp_server_script.py>] [transport] [port.id=8088] [server args...]
 
-    Accepts `port.id=8088` (as in the spec), and also `port=8088` or
-    `--port 8088`. Any other arguments after the script are passed on to it.
+transport:
+  --stdio                  use stdio (the default)
+  --mcp [<url>:<port_id>]  use Streamable HTTP (default https://localhost:8000)
+  --sse [<url>:<port_id>]  use HTTP+SSE (default https://localhost:8000)
+
+With a script, MCPTester starts that server itself. Without one, --mcp and
+--sse connect to a server that is already running at the address."""
+
+
+@dataclass
+class Options:
+    script: str | None = None
+    server_args: list[str] = field(default_factory=list)
+    port: int = DEFAULT_PORT  # the web page's port
+    transport: str = "stdio"  # "stdio", "mcp" or "sse"
+    url: str = ""  # the MCP server's address, for "mcp" and "sse"
+    # True when no http:// or https:// was typed, so https is only assumed.
+    scheme_assumed: bool = False
+
+
+def looks_like_address(arg: str) -> bool:
+    """True for https://host:port, host:port and localhost, not for a script name."""
+    return bool(re.match(r"https?://|localhost(/|$)|(\[[0-9a-fA-F:]+\]|[\w.-]+):\d+(/|$)", arg))
+
+
+def server_url(address: str, transport: str) -> tuple[str, bool]:
+    """Fill in the missing parts of an address. Returns (url, scheme_assumed)."""
+    assumed = "://" not in address
+    parts = urlsplit(f"https://{address}" if assumed else address)
+    host = parts.hostname
+    if not host:
+        raise ValueError(f"not a server address: {address}")
+    port = parts.port
+    if port is None:
+        standard = 443 if parts.scheme == "https" else 80
+        port = DEFAULT_SERVER_PORT if host in LOCAL_HOSTS else standard
+    path = parts.path if parts.path not in ("", "/") else f"/{transport}"
+    netloc = f"[{host}]:{port}" if ":" in host else f"{host}:{port}"
+    query = f"?{parts.query}" if parts.query else ""
+    return f"{parts.scheme}://{netloc}{path}{query}", assumed
+
+
+def parse_args(argv: list[str]) -> Options:
+    """Read the command line.
+
+    The web page's port is `port.id=8088` (as in the spec), and also `port=8088`
+    or `--port 8088`. Any other arguments are passed on to the server script.
     """
-    usage = "usage: uv run mcptester.py <mcp_server_script.py> [port.id=8088] [server args...]"
     if not argv or argv[0] in ("-h", "--help"):
-        print(usage)
+        print(USAGE)
         sys.exit(0 if argv else 2)
 
-    script = argv[0]
-    port = DEFAULT_PORT
-    extra: list[str] = []
-    rest = iter(argv[1:])
-    for arg in rest:
-        key, sep, value = arg.partition("=")
-        if sep and key.lower() in ("port.id", "port", "--port"):
-            port = int(value)
-        elif arg == "--port":
-            port = int(next(rest))
-        else:
-            extra.append(arg)
+    options = Options()
+    chosen: list[str] = []
+    address = ""
+    rest = list(argv)
+    try:
+        while rest:
+            arg = rest.pop(0)
+            key, sep, value = arg.partition("=")
+            if sep and key.lower() in ("port.id", "port", "--port"):
+                options.port = int(value)
+            elif arg == "--port":
+                if not rest:
+                    raise ValueError("--port needs a number")
+                options.port = int(rest.pop(0))
+            elif arg == "--stdio":
+                chosen.append("stdio")
+            elif key in ("--mcp", "--sse"):
+                chosen.append(key[2:])
+                if sep:
+                    address = value
+                elif rest and looks_like_address(rest[0]):
+                    address = rest.pop(0)
+            elif options.script is None and not arg.startswith("-"):
+                options.script = arg
+            else:
+                options.server_args.append(arg)
 
-    if not os.path.isfile(script):
-        sys.exit(f"MCP server program not found: {script}")
-    return script, extra, port
+        if len(chosen) > 1:
+            raise ValueError("choose only one of --stdio, --mcp and --sse")
+        if chosen:
+            options.transport = chosen[0]
+        if options.transport != "stdio":
+            options.url, options.scheme_assumed = server_url(
+                address or f"localhost:{DEFAULT_SERVER_PORT}", options.transport
+            )
+            target = urlsplit(options.url)
+            if target.hostname in LOCAL_HOSTS and target.port == options.port:
+                raise ValueError(
+                    f"the web page and the MCP server can't both use port {options.port}; "
+                    "change port.id or the server address"
+                )
+    except ValueError as exc:
+        sys.exit(f"{exc}\n\n{USAGE}")
+
+    if options.script is None:
+        if options.transport == "stdio":
+            sys.exit(f"stdio needs an MCP server script to start\n\n{USAGE}")
+        if options.server_args:
+            sys.exit(f"unknown arguments: {' '.join(options.server_args)}\n\n{USAGE}")
+    elif not os.path.isfile(options.script):
+        sys.exit(f"MCP server program not found: {options.script}")
+    return options
+
+
+# ---------------------------------------------------------------------------
+# HTTP servers: starting them and finding out how they answer
+# ---------------------------------------------------------------------------
+
+def is_listening(url: str) -> bool:
+    parts = urlsplit(url)
+    try:
+        socket.create_connection((parts.hostname, parts.port), timeout=2).close()
+        return True
+    except OSError:
+        return False
+
+
+def speaks_tls(url: str) -> bool:
+    """Check whether the server answers https. Certificates are not judged here."""
+    parts = urlsplit(url)
+    context = ssl.create_default_context()
+    context.check_hostname = False
+    context.verify_mode = ssl.CERT_NONE
+    try:
+        with socket.create_connection((parts.hostname, parts.port), timeout=5) as raw:
+            with context.wrap_socket(raw, server_hostname=parts.hostname):
+                return True
+    except OSError:  # includes ssl.SSLError and timeouts
+        return False
+
+
+def local_tls_context(url: str, script: str | None) -> ssl.SSLContext | None:
+    """Trust the self-signed certificate that mcpserver.py makes for localhost.
+
+    It is trusted for local addresses only. Certificate checks stay on.
+    """
+    parts = urlsplit(url)
+    if parts.scheme != "https" or parts.hostname not in LOCAL_HOSTS:
+        return None
+    folders = {os.path.dirname(os.path.abspath(f)) for f in (__file__, script) if f}
+    certs = [os.path.join(folder, ".certs", "localhost.pem") for folder in folders]
+    certs = [cert for cert in certs if os.path.isfile(cert)]
+    if not certs:
+        return None
+    context = ssl.create_default_context()
+    for cert in certs:
+        context.load_verify_locations(cert)
+    return context
+
+
+def describe_error(exc: BaseException) -> str:
+    """The first real error inside the exception groups that asyncio wraps around it."""
+    while getattr(exc, "exceptions", None):
+        exc = exc.exceptions[0]
+    return f"{type(exc).__name__}: {exc}"
 
 
 # ---------------------------------------------------------------------------
@@ -69,9 +228,11 @@ def parse_args(argv: list[str]) -> tuple[str, list[str], int]:
 # ---------------------------------------------------------------------------
 
 class MCPConnection:
-    def __init__(self, script: str, extra_args: list[str]):
-        self.script = script
-        self.extra_args = extra_args
+    def __init__(self, options: Options):
+        self.options = options
+        self.url = options.url
+        self._process: subprocess.Popen | None = None  # an HTTP server we started
+        self._task: Any = None
         self.loop = asyncio.new_event_loop()
         self.session: ClientSession | None = None
         self.tools: list[dict[str, Any]] = []
@@ -84,21 +245,90 @@ class MCPConnection:
         self._stop: asyncio.Event | None = None
 
     def start(self) -> None:
+        if self.options.transport != "stdio":
+            self._prepare_http_server()
         threading.Thread(target=self.loop.run_forever, daemon=True).start()
-        asyncio.run_coroutine_threadsafe(self._run(), self.loop)
+        self._task = asyncio.run_coroutine_threadsafe(self._run(), self.loop)
         self._ready.wait()
         if self._startup_error:
             raise self._startup_error
 
+    def _command(self, *transport_args: str) -> list[str]:
+        """The command line that starts the server script."""
+        script = self.options.script
+        # Python servers are started with this same interpreter (the uv
+        # venv, which has the `mcp` package installed).
+        launcher = [sys.executable, script] if script.endswith(".py") else [script]
+        return [*launcher, *transport_args, *self.options.server_args]
+
+    def _prepare_http_server(self) -> None:
+        """Make sure a server is listening at the address, starting the script if needed."""
+        flag = f"--{self.options.transport}"
+        if is_listening(self.url):
+            if self.options.script:
+                print(f"A server is already running at {self.url}, so MCPTester uses that one "
+                      f"and does not start {self.options.script}.")
+        elif not self.options.script:
+            raise ConnectionError(
+                f"nothing is listening at {self.url}. Start the server first, "
+                "or put its script on the command line"
+            )
+        else:
+            # No stdin: a script that only knows stdio then exits instead of waiting.
+            # Own session: Ctrl+C reaches MCPTester only, which then stops the server in order.
+            self._process = subprocess.Popen(
+                self._command(flag, self.url), stdin=subprocess.DEVNULL, start_new_session=True
+            )
+            deadline = time.monotonic() + SERVER_START_TIMEOUT_SECONDS
+            while not is_listening(self.url):
+                if self._process.poll() is not None:
+                    raise ConnectionError(
+                        f"the server script stopped before it opened {self.url}. "
+                        f"It may not support {flag}; try --stdio"
+                    )
+                if time.monotonic() > deadline:
+                    raise TimeoutError(
+                        f"the server script did not open {self.url}. It may not support {flag}; "
+                        "try --stdio"
+                    )
+                time.sleep(0.1)
+
+        # Most local servers have no certificate and only answer http.
+        if (self.options.scheme_assumed and urlsplit(self.url).hostname in LOCAL_HOSTS
+                and not speaks_tls(self.url)):
+            self.url = self.url.replace("https://", "http://", 1)
+            print(f"The server does not answer https, so MCPTester uses {self.url}")
+
+    def _open_transport(self):
+        """The mcp client for the chosen transport, as an async context manager."""
+        if self.options.transport == "stdio":
+            command, *args = self._command()
+            return stdio_client(StdioServerParameters(command=command, args=args, env=dict(os.environ)))
+
+        tls = local_tls_context(self.url, self.options.script)
+        if self.options.transport == "mcp":
+            client = None
+            if tls is not None:
+                # Same timeouts as the mcp package: long reads, because streams stay open.
+                client = httpx.AsyncClient(verify=tls, timeout=httpx.Timeout(30, read=300))
+            # A server we started is stopped anyway, so only end the session on other servers.
+            return streamable_http_client(
+                self.url, http_client=client, terminate_on_close=self._process is None
+            )
+        if tls is None:
+            return sse_client(self.url)
+        return sse_client(
+            self.url,
+            httpx_client_factory=lambda headers=None, timeout=None, auth=None: httpx.AsyncClient(
+                verify=tls, headers=headers, timeout=timeout, auth=auth
+            ),
+        )
+
     async def _run(self) -> None:
         self._stop = asyncio.Event()
         try:
-            # Python servers are started with this same interpreter (the uv
-            # venv, which has the `mcp` package installed).
-            command = sys.executable if self.script.endswith(".py") else self.script
-            args = [self.script, *self.extra_args] if command == sys.executable else self.extra_args
-            params = StdioServerParameters(command=command, args=args, env=dict(os.environ))
-            read, write = await self._stack.enter_async_context(stdio_client(params))
+            # stdio and SSE give (read, write); Streamable HTTP may add a third item.
+            read, write, *_ = await self._stack.enter_async_context(self._open_transport())
             self.session = await self._stack.enter_async_context(ClientSession(read, write))
             await self.session.initialize()
             self.tools = await self._list_all(self.session.list_tools, "tools")
@@ -161,6 +391,16 @@ class MCPConnection:
     def close(self) -> None:
         if self._stop is not None:
             self.loop.call_soon_threadsafe(self._stop.set)
+            try:
+                self._task.result(timeout=3)  # let the session end properly
+            except Exception:
+                pass  # the server may already be gone
+        if self._process is not None and self._process.poll() is None:
+            self._process.terminate()
+            try:
+                self._process.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                self._process.kill()
 
 
 def _dump(model: Any) -> dict[str, Any]:
@@ -568,17 +808,38 @@ fetch("/api/tools").then(r => r.json()).then(data => {
 
 # ---------------------------------------------------------------------------
 
+def _raise_interrupt(signum, frame):
+    raise KeyboardInterrupt
+
+
 def main() -> None:
-    script, extra_args, port = parse_args(sys.argv[1:])
-    server_name = os.path.basename(script)
+    options = parse_args(sys.argv[1:])
+    server_name = os.path.basename(options.script) if options.script else options.url
 
-    print(f"Connecting to MCP server {server_name} ...")
-    conn = MCPConnection(script, extra_args)
+    # A stop button (SIGTERM) or a closed terminal (SIGHUP) shuts down like Ctrl+C,
+    # so no server is left running.
+    for name in ("SIGTERM", "SIGHUP"):
+        if hasattr(signal, name):
+            signal.signal(getattr(signal, name), _raise_interrupt)
+
+    print(f"Connecting to MCP server {server_name} over {TRANSPORT_NAMES[options.transport]} ...")
+    conn = MCPConnection(options)
     try:
-        conn.start()
-    except BaseException as exc:
-        sys.exit(f"Could not connect to {server_name}: {exc!r}")
+        try:
+            conn.start()
+        except Exception as exc:
+            sys.exit(f"Could not connect to {server_name}: {describe_error(exc)}")
+        if conn.url:
+            print(f"Connected to {conn.url}")
+        serve(conn, server_name, options.port)
+    except KeyboardInterrupt:
+        print("\nStopping ...")
+    finally:
+        conn.close()
 
+
+def serve(conn: MCPConnection, server_name: str, port: int) -> None:
+    """Print what the server offers, then run the web page until interrupted."""
     print(f"Found {len(conn.tools)} tool(s):")
     for tool in conn.tools:
         print(f"  - {tool['name']}: {tool.get('description', '')}")
@@ -599,11 +860,8 @@ def main() -> None:
     print(f"\nOpen http://localhost:{port} in your browser. Press Ctrl+C to stop.")
     try:
         httpd.serve_forever()
-    except KeyboardInterrupt:
-        print("\nStopping ...")
     finally:
         httpd.server_close()
-        conn.close()
 
 
 if __name__ == "__main__":

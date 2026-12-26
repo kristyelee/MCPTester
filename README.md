@@ -2,11 +2,11 @@
 
 Author: Kristy Lee
 
-_Generated with Claude Code 2.1.348 (Claude Opus 5.5)_
+_Generated with Claude Code 2.1.358 (Claude Opus 5.6)_
 
-A small web client for testing MCP servers. It starts an MCP server program
-over stdio, lists its tools (names, descriptions and input JSON schemas), and
-serves a page at `http://localhost:<port>` where you can call each tool and
+A small web client for testing MCP servers. It connects to an MCP server
+over stdio, Streamable HTTP or HTTP+SSE, lists its tools (names, descriptions
+and input JSON schemas), and serves a page at `http://localhost:<port>` where you can call each tool and
 read each resource.
 
 ## Run
@@ -37,6 +37,44 @@ returned messages shown with their role (user or assistant).
 - Python servers run with this project's environment, so they can use the
   `mcp` package. Add other packages they need with `uv add <package>`.
 
+## Transports
+
+`mcptester.py` and `mcpserver.py` take the same options. Choose one:
+
+| Option | Transport |
+| --- | --- |
+| `--stdio` | stdio. This is the default if no option is given |
+| `--mcp <url>:<port_id>` | Streamable HTTP. The address defaults to `https://localhost:8000` |
+| `--sse <url>:<port_id>` | HTTP+SSE. The address defaults to `https://localhost:8000` |
+
+MCPTester can start the server script itself:
+
+```
+uv run mcptester.py mcpserver.py --mcp port.id=8088
+uv run mcptester.py mcpserver.py --sse http://localhost:9000 port.id=8088
+```
+
+Or it can connect to a server that is already running. Leave the script out:
+
+```
+uv run mcpserver.py --mcp                    (first terminal)
+uv run mcptester.py --mcp port.id=8088       (second terminal)
+```
+
+- `port.id` is the port of the web page. The address after `--mcp` or `--sse`
+  is the MCP server's own address, so the two ports must differ.
+- If the address has no path, `/mcp` or `/sse` is added.
+- If a server is already running at the address, MCPTester uses it and does not
+  start the script.
+- `https` on localhost: `mcpserver.py` makes a self-signed certificate in
+  `.certs/` the first time. MCPTester trusts it, but browsers and other MCP
+  clients do not. Use `http://localhost:8000` for those.
+- Most other local servers only answer `http`. If you did not type `https://`
+  yourself, MCPTester switches to `http` for a local server that does not
+  answer `https`, and says so.
+- A server script that MCPTester starts over HTTP must accept `--mcp <url>` or
+  `--sse <url>` itself. `Sample-MCP-Servers/mcp_server.py` only knows stdio.
+
 ## MCP package version
 
 The project pins `mcp` 1.x (`mcp>=1.26,<2`), because most example servers,
@@ -50,4 +88,5 @@ or `from mcp.server.fastmcp import FastMCP`. mcp 2.x renamed FastMCP to
 - `mcptester.py`: the MCP client and web server
 - `mcpserver.py`: sample MCP server
 - `Sample-MCP-Servers/mcp_server.py`: a document MCP server from the Claude Academy MCP course (tools, resources and a prompt). Try it with `uv run mcptester.py Sample-MCP-Servers/mcp_server.py port.id=8088`
+- `SAV/`: `mcptester.py` and `mcpserver.py` as they were before the transport options
 - `pyproject.toml`, `uv.lock`: project and dependencies (`mcp`)
