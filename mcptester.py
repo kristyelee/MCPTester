@@ -35,6 +35,7 @@ from contextlib import AsyncExitStack
 from dataclasses import dataclass, field
 from html import escape
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from importlib.metadata import version
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -43,11 +44,12 @@ from mcp.client.sse import sse_client
 from mcp.client.stdio import stdio_client
 from mcp.client.streamable_http import streamable_http_client
 
-# The HTTP library the mcp package uses: httpx2 in mcp 2.x, httpx in 1.x.
-try:
-    import httpx2 as httpx
-except ImportError:
+# Use the same HTTP library as the installed mcp package: httpx in mcp 1.x,
+# httpx2 in 2.x. Both can be installed, so go by the mcp version.
+if version("mcp").startswith("1."):
     import httpx
+else:
+    import httpx2 as httpx
 
 DEFAULT_PORT = 8088
 DEFAULT_SERVER_PORT = 8000  # for --mcp and --sse
