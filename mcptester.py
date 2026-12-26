@@ -808,7 +808,15 @@ fetch("/api/tools").then(r => r.json()).then(data => {
 
 # ---------------------------------------------------------------------------
 
+# Ctrl+C, a stop button and a closed terminal. Windows has no SIGHUP.
+STOP_SIGNALS = [getattr(signal, n) for n in ("SIGINT", "SIGTERM", "SIGHUP") if hasattr(signal, n)]
+
+
 def _raise_interrupt(signum, frame):
+    # uv passes the signal on, so it can arrive twice. The second one must not
+    # break off the shutdown, or the server we started would be left running.
+    for stop_signal in STOP_SIGNALS:
+        signal.signal(stop_signal, signal.SIG_IGN)
     raise KeyboardInterrupt
 
 
@@ -816,11 +824,8 @@ def main() -> None:
     options = parse_args(sys.argv[1:])
     server_name = os.path.basename(options.script) if options.script else options.url
 
-    # A stop button (SIGTERM) or a closed terminal (SIGHUP) shuts down like Ctrl+C,
-    # so no server is left running.
-    for name in ("SIGTERM", "SIGHUP"):
-        if hasattr(signal, name):
-            signal.signal(getattr(signal, name), _raise_interrupt)
+    for stop_signal in STOP_SIGNALS:
+        signal.signal(stop_signal, _raise_interrupt)
 
     print(f"Connecting to MCP server {server_name} over {TRANSPORT_NAMES[options.transport]} ...")
     conn = MCPConnection(options)
