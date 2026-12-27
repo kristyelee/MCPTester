@@ -14,7 +14,7 @@ read each resource.
 Install [uv](https://docs.astral.sh/uv/), then from this folder:
 
 ```
-uv run mcptester.py mcpserver.py port.id=8088
+uv run mcptester.py --stdio mcpserver.py
 ```
 
 Open http://localhost:8088. The page has two panels: prompts and resources on
@@ -32,49 +32,50 @@ returned messages shown with their role (user or assistant).
   resource template (`greeting://{name}`) and prompts (review_code,
   explain_topic).
   Point the tester at your own server script instead.
-- `port.id=<n>` sets the port (default 8088). `port=<n>` and `--port <n>` also work.
-- Any other arguments after the server script are passed on to the server.
+- `port.id=<n>` sets the web page's port (default 8088). `port=<n>` and `--port <n>` also work.
+- With `--stdio`, any other arguments after the server script are passed on to the server.
 - Python servers run with this project's environment, so they can use the
   `mcp` package. Add other packages they need with `uv add <package>`.
 
 ## Transports
 
-`mcptester.py`, `mcpserver.py` and `Sample-MCP-Servers/mcp_server.py` take the
-same options. Choose one:
+Choose one. There is no default:
 
 | Option | Transport |
 | --- | --- |
-| `--stdio` | stdio. This is the default if no option is given |
-| `--mcp <url>:<port_id>` | Streamable HTTP. The address defaults to `https://localhost:8000` |
-| `--sse <url>:<port_id>` | HTTP+SSE. The address defaults to `https://localhost:8000` |
-
-MCPTester can start the server script itself:
+| `--stdio <server script>` | stdio. MCPTester starts the script itself |
+| `--mcp <url>:<port_id>` | Streamable HTTP, to a server that is already running |
+| `--sse <url>:<port_id>` | HTTP+SSE, to a server that is already running |
 
 ```
-uv run mcptester.py mcpserver.py --mcp port.id=8088
-uv run mcptester.py mcpserver.py --sse http://localhost:9000 port.id=8088
+uv run mcptester.py --stdio mcpserver.py
+uv run mcptester.py --mcp http://localhost:5000
+uv run mcptester.py --sse http://localhost:5000
+uv run mcptester.py --mcp
+uv run mcptester.py --sse
 ```
 
-Or it can connect to a server that is already running. Leave the script out:
+Without an address, `--mcp` and `--sse` use `https://localhost:8000`.
+
+The sample servers take the same options, so you can start one first. They use
+stdio if no option is given:
 
 ```
-uv run mcpserver.py --mcp                    (first terminal)
-uv run mcptester.py --mcp port.id=8088       (second terminal)
+uv run mcpserver.py --mcp http://localhost:5000     (first terminal)
+uv run mcptester.py --mcp http://localhost:5000     (second terminal)
 ```
 
-- `port.id` is the port of the web page. The address after `--mcp` or `--sse`
-  is the MCP server's own address, so the two ports must differ.
+- Add `port.id=<n>` to change the web page's port. It must differ from the MCP
+  server's port.
 - If the address has no path, `/mcp` or `/sse` is added.
-- If a server is already running at the address, MCPTester uses it and does not
-  start the script.
+- On a Mac, AirPlay Receiver may already use port 5000. If so, use another port
+  or turn it off in System Settings.
 - `https` on localhost: the sample servers make a self-signed certificate in
   `.certs/` the first time. MCPTester trusts it, but browsers and other MCP
   clients do not. Use `http://localhost:8000` for those.
 - Most other local servers only answer `http`. If you did not type `https://`
   yourself, MCPTester switches to `http` for a local server that does not
   answer `https`, and says so.
-- A server script that MCPTester starts over HTTP must accept `--mcp <url>` or
-  `--sse <url>` itself. `mcpserver.py` and `Sample-MCP-Servers/mcp_server.py` do.
 
 ## MCP package version
 
@@ -88,6 +89,6 @@ or `from mcp.server.fastmcp import FastMCP`. mcp 2.x renamed FastMCP to
 
 - `mcptester.py`: the MCP client and web server
 - `mcpserver.py`: sample MCP server
-- `Sample-MCP-Servers/mcp_server.py`: a document MCP server from the Claude Academy MCP course (tools, resources and a prompt). Try it with `uv run mcptester.py Sample-MCP-Servers/mcp_server.py port.id=8088`
+- `Sample-MCP-Servers/mcp_server.py`: a document MCP server from the Claude Academy MCP course (tools, resources and a prompt). Try it with `uv run mcptester.py --stdio Sample-MCP-Servers/mcp_server.py`
 - `SAV/`: `mcptester.py`, `mcpserver.py` and `Sample-MCP-Servers/mcp_server.py` as they were before the transport options
 - `pyproject.toml`, `uv.lock`: project and dependencies (`mcp`)

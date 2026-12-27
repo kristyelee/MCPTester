@@ -6,9 +6,10 @@
 Replace this with your own MCP server program, or point mcptester.py at any
 other server script. Run it through the tester with:
 
-    uv run mcptester.py mcpserver.py port.id=8088
+    uv run mcptester.py --stdio mcpserver.py
 
-It can also be run on its own, with any MCP transport:
+For the HTTP transports, start it on its own first and then run MCPTester with
+the same option and address:
 
     uv run mcpserver.py --stdio                    (the default)
     uv run mcpserver.py --mcp [<url>:<port_id>]    Streamable HTTP
