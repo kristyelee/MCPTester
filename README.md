@@ -88,6 +88,7 @@ or `from mcp.server.fastmcp import FastMCP`. mcp 2.x renamed FastMCP to
 ## Files
 
 - `mcptester.py`: the MCP client and web server
+- `page_template.html`: the web page (HTML, CSS and JavaScript). Keep it next to `mcptester.py`, and restart MCPTester after editing it. `__TITLE__` is replaced with the page title
 - `mcpserver.py`: sample MCP server
 - `Sample-MCP-Servers/mcp_server.py`: a document MCP server from the Claude Academy MCP course (tools, resources and a prompt). Try it with `uv run mcptester.py --stdio Sample-MCP-Servers/mcp_server.py`
 - `SAV/`: `mcptester.py`, `mcpserver.py` and `Sample-MCP-Servers/mcp_server.py` as they were before the transport options
