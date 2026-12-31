@@ -35,6 +35,7 @@ from dataclasses import dataclass, field
 from html import escape
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib.metadata import version
+from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -55,6 +56,7 @@ DEFAULT_SERVER_PORT = 8000  # for --mcp and --sse
 CALL_TIMEOUT_SECONDS = 120
 TRANSPORT_NAMES = {"stdio": "stdio", "mcp": "Streamable HTTP", "sse": "HTTP+SSE"}
 LOCAL_HOSTS = ("localhost", "127.0.0.1", "::1")
+PAGE_TEMPLATE_FILE = Path(__file__).with_name("page_template.html")  # the web page
 
 
 # ---------------------------------------------------------------------------
@@ -383,8 +385,8 @@ def _dump(model: Any) -> dict[str, Any]:
 # Web server
 # ---------------------------------------------------------------------------
 
-def make_handler(conn: MCPConnection, server_name: str):
-    page = PAGE_TEMPLATE.replace("__TITLE__", escape(f"MCP Server {server_name}"))
+def make_handler(conn: MCPConnection, server_name: str, page_template: str):
+    page = page_template.replace("__TITLE__", escape(f"MCP Server {server_name}"))
 
     class Handler(BaseHTTPRequestHandler):
         def _send(self, status: int, body: bytes, content_type: str) -> None:
@@ -434,349 +436,6 @@ def make_handler(conn: MCPConnection, server_name: str):
     return Handler
 
 
-PAGE_TEMPLATE = r"""<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>__TITLE__</title>
-<style>
-  /* Dim blue page background; white cards sit on top of it. */
-  body { font-family: system-ui, sans-serif; margin: 0; background: #d9e3f0; color: #1d2330; font-size: 13px; }
-  header { background: #1f3a5f; color: #fff; padding: 8px 16px; display: flex; align-items: baseline; gap: 14px; }
-  header h1 { margin: 0; font-size: 18px; }
-  header p { margin: 0; opacity: .75; font-size: 12px; }
-  main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px;
-    max-width: 1500px; margin: 0 auto 12px; padding: 0 12px; align-items: start; }
-  @media (max-width: 900px) { main { grid-template-columns: minmax(0, 1fr); gap: 0; } }
-  @media (max-width: 520px) { .field { grid-template-columns: minmax(0, 1fr); gap: 2px; } .actions { margin-left: 0; } }
-  h2.section { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: #34496a;
-    margin: 10px 0 5px; font-family: system-ui, sans-serif; }
-  .tool { background: #fff; border: 1px solid #c3d0e2; border-radius: 6px; padding: 7px 10px; margin-bottom: 6px; }
-  .tool h2 { margin: 0; font-size: 14px; font-family: ui-monospace, monospace; }
-  .desc { margin: 0 0 5px; color: #4a5263; white-space: pre-wrap; font-size: 12px; }
-  /* Two-column rows: label on the left, input or output box on the right. */
-  .field { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 8px; align-items: start; margin-bottom: 3px; }
-  .field label, .output-label { font-weight: 600; font-size: 12px; padding-top: 3px; overflow-wrap: anywhere; }
-  .field .hint { display: block; font-weight: 400; color: #6b7385; font-size: 10px; }
-  .actions { margin: 2px 0 3px 128px; }
-  form > p.none { margin: 0 0 3px; }
-  input[type=text], input[type=number], textarea, select {
-    width: 100%; box-sizing: border-box; padding: 3px 6px; border: 1px solid #b9c5d6;
-    border-radius: 4px; font: inherit; font-size: 13px; }
-  textarea { font-family: ui-monospace, monospace; }
-  button { background: #2f6fed; color: #fff; border: 0; border-radius: 4px; padding: 3px 12px;
-    font-size: 12px; cursor: pointer; }
-  button:disabled { background: #9db7ef; cursor: wait; }
-  .output { min-height: 22px; box-sizing: border-box; background: #eef2f8; border: 1px solid #d3dbe7; border-radius: 4px;
-    padding: 3px 7px; white-space: pre-wrap; font-family: ui-monospace, monospace; font-size: 12px; }
-  .output.error { background: #fdecec; border-color: #f1b5b5; color: #8a1c1c; }
-  .uri { font-family: ui-monospace, monospace; font-size: 11px; color: #2f6fed; margin: 0 0 2px; word-break: break-all; }
-  .badge { display: inline-block; font-size: 10px; font-weight: 600; background: #e8eefc; color: #2f5bc4;
-    border-radius: 3px; padding: 0 5px; margin-left: 6px; vertical-align: middle; font-family: system-ui, sans-serif; }
-  .msg { border-left: 3px solid #c5cbd5; padding: 2px 0 2px 8px; margin: 0 0 5px; }
-  .msg:last-child { margin-bottom: 0; }
-  .msg.user { border-color: #2f6fed; } .msg.assistant { border-color: #1e9e6a; }
-  .role { font-family: system-ui, sans-serif; font-size: 10px; font-weight: 700; text-transform: uppercase;
-    letter-spacing: .05em; color: #6b7385; }
-  .none { color: #6b7385; font-style: italic; font-size: 12px; }
-</style>
-</head>
-<body>
-<header><h1>__TITLE__</h1><p id="summary">Loading tools…</p></header>
-<main>
-  <div class="panel" id="left-panel">
-    <h2 class="section">Prompts</h2>
-    <div id="prompts"></div>
-    <h2 class="section">Resources</h2>
-    <div id="resources"></div>
-  </div>
-  <div class="panel" id="right-panel">
-    <h2 class="section">Tools</h2>
-    <div id="tools"></div>
-  </div>
-</main>
-<script>
-const el = (tag, props = {}, ...kids) => {
-  const e = Object.assign(document.createElement(tag), props);
-  e.append(...kids); return e;
-};
-
-function typeOf(schema) {
-  let t = schema.type;
-  if (Array.isArray(t)) t = t.find(x => x !== "null") || t[0];
-  if (!t && schema.anyOf) t = (schema.anyOf.find(s => s.type && s.type !== "null") || {}).type;
-  return t || "string";
-}
-
-function makeInput(name, schema) {
-  const t = typeOf(schema);
-  let input;
-  if (schema.enum) {
-    input = el("select");
-    for (const v of schema.enum) input.append(el("option", { value: JSON.stringify(v), textContent: String(v) }));
-  } else if (t === "boolean") {
-    input = el("select");
-    input.append(el("option", { value: "true", textContent: "true" }),
-                 el("option", { value: "false", textContent: "false" }));
-    if (schema.default !== undefined) input.value = String(schema.default);
-  } else if (t === "object" || t === "array") {
-    input = el("textarea", { rows: 3, placeholder: t === "array" ? '["a", "b"]' : '{"key": "value"}' });
-  } else {
-    input = el("input", { type: (t === "number" || t === "integer") ? "number" : "text" });
-    if (t === "number") input.step = "any";
-  }
-  if (schema.default !== undefined && !schema.enum && t !== "boolean")
-    input.value = typeof schema.default === "object" ? JSON.stringify(schema.default) : schema.default;
-  input.dataset.arg = name;
-  input.dataset.type = t;
-  if (schema.enum) input.dataset.enum = "1";
-  return input;
-}
-
-function readValue(input) {
-  const raw = input.value;
-  if (input.dataset.enum) return JSON.parse(raw);
-  switch (input.dataset.type) {
-    case "integer": return parseInt(raw, 10);
-    case "number": return parseFloat(raw);
-    case "boolean": return raw === "true";
-    case "object": case "array": return JSON.parse(raw);
-    default: return raw;
-  }
-}
-
-function formatResult(result) {
-  const parts = [];
-  for (const c of result.content || []) {
-    if (c.type === "text") parts.push(c.text);
-    else if (c.type === "image") parts.push(`[image ${c.mimeType}, ${c.data.length} base64 chars]`);
-    else if (c.type === "resource") parts.push(c.resource.text ?? `[resource ${c.resource.uri}]`);
-    else parts.push(JSON.stringify(c, null, 2));
-  }
-  if (result.structuredContent !== undefined) {
-    // Only show structured output when the tool sent no other content.
-    if (!parts.length) parts.push(JSON.stringify(result.structuredContent, null, 2));
-  }
-  return parts.join("\n\n") || "(empty result)";
-}
-
-function renderTool(tool) {
-  const schema = tool.inputSchema || {};
-  const props = schema.properties || {};
-  const required = new Set(schema.required || []);
-  const form = el("form");
-  const names = Object.keys(props);
-  if (!names.length) form.append(el("p", { className: "none", textContent: "This tool takes no arguments." }));
-  for (const name of names) {
-    const p = props[name];
-    const hint = [typeOf(p), required.has(name) ? "required" : "optional", p.description].filter(Boolean).join(" · ");
-    form.append(el("div", { className: "field" },
-      el("label", {}, name + " ", el("span", { className: "hint", textContent: "(" + hint + ")" })),
-      makeInput(name, p)));
-  }
-  const button = el("button", { type: "submit", textContent: "Call " + tool.name });
-  const output = el("div", { className: "output" });
-  form.append(el("div", { className: "actions" }, button),
-    el("div", { className: "field" }, el("div", { className: "output-label", textContent: "Result" }), output));
-
-  form.addEventListener("submit", async (ev) => {
-    ev.preventDefault();
-    const args = {};
-    try {
-      for (const input of form.querySelectorAll("[data-arg]")) {
-        if (input.value === "" && !required.has(input.dataset.arg)) continue;
-        const v = readValue(input);
-        if (typeof v === "number" && Number.isNaN(v)) throw new Error(`"${input.dataset.arg}" must be a number`);
-        args[input.dataset.arg] = v;
-      }
-    } catch (e) {
-      output.className = "output error"; output.textContent = "Input error: " + e.message; return;
-    }
-    button.disabled = true; output.className = "output"; output.textContent = "Calling…";
-    try {
-      const r = await fetch("/api/call", { method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name: tool.name, arguments: args }) });
-      const data = await r.json();
-      if (!data.ok) { output.className = "output error"; output.textContent = data.error; }
-      else {
-        output.className = data.result.isError ? "output error" : "output";
-        output.textContent = (data.result.isError ? "Tool reported an error:\n" : "") + formatResult(data.result);
-      }
-    } catch (e) {
-      output.className = "output error"; output.textContent = "Request failed: " + e.message;
-    } finally { button.disabled = false; }
-  });
-
-  return el("section", { className: "tool" },
-    el("h2", { textContent: tool.name }),
-    el("p", { className: "desc", textContent: tool.description || "(no description)" }),
-    form);
-}
-
-function formatContents(result) {
-  const parts = [];
-  for (const c of result.contents || []) {
-    const head = `[${c.uri}${c.mimeType ? " · " + c.mimeType : ""}]`;
-    if (c.text !== undefined) parts.push(head + "\n" + c.text);
-    else if (c.blob !== undefined) parts.push(head + `\n(binary data, ${c.blob.length} base64 chars)`);
-    else parts.push(JSON.stringify(c, null, 2));
-  }
-  return parts.join("\n\n") || "(empty resource)";
-}
-
-// Variable names in a URI template such as "greeting://{name}" or "{+path}{?q,lang}".
-function templateVars(tpl) {
-  const names = [];
-  for (const m of tpl.matchAll(/\{([^}]+)\}/g))
-    for (const v of m[1].replace(/^[+#./;?&]/, "").split(","))
-      names.push(v.replace(/[*]$|:\d+$/, ""));
-  return [...new Set(names)];
-}
-
-function expandTemplate(tpl, values) {
-  return tpl.replace(/\{([^}]+)\}/g, (_, expr) => {
-    const op = /^[+#./;?&]/.test(expr) ? expr[0] : "";
-    const vars = expr.slice(op.length).split(",").map(v => v.replace(/[*]$|:\d+$/, ""));
-    const enc = op === "+" || op === "#" ? encodeURI : encodeURIComponent;
-    if (op === "?" || op === "&") {
-      const q = vars.filter(v => values[v] !== "").map(v => `${v}=${enc(values[v])}`);
-      return q.length ? op + q.join("&") : "";
-    }
-    const sep = { ".": ".", "/": "/", ";": ";" }[op] || ",";
-    const prefix = { "#": "#", ".": ".", "/": "/", ";": ";" }[op] || "";
-    return prefix + vars.map(v => enc(values[v] ?? "")).join(sep);
-  });
-}
-
-function renderResource(res, isTemplate) {
-  const uri = isTemplate ? res.uriTemplate : res.uri;
-  const vars = isTemplate ? templateVars(uri) : [];
-  const form = el("form");
-  for (const v of vars)
-    form.append(el("div", { className: "field" },
-      el("label", {}, v + " ", el("span", { className: "hint", textContent: "(template parameter)" })),
-      Object.assign(el("input", { type: "text" }), { name: v })));
-  const button = el("button", { type: "submit", textContent: "Read resource" });
-  const output = el("div", { className: "output" });
-  form.append(el("div", { className: "actions" }, button),
-    el("div", { className: "field" }, el("div", { className: "output-label", textContent: "Contents" }), output));
-
-  form.addEventListener("submit", async (ev) => {
-    ev.preventDefault();
-    const values = {};
-    for (const v of vars) values[v] = form.querySelector(`[name="${CSS.escape(v)}"]`).value;
-    const missing = vars.filter(v => values[v] === "");
-    if (missing.length && !uri.includes("{?")) {
-      output.className = "output error"; output.textContent = "Please fill in: " + missing.join(", "); return;
-    }
-    const target = isTemplate ? expandTemplate(uri, values) : uri;
-    button.disabled = true; output.className = "output"; output.textContent = "Reading " + target + " …";
-    try {
-      const r = await fetch("/api/read", { method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ uri: target }) });
-      const data = await r.json();
-      if (!data.ok) { output.className = "output error"; output.textContent = data.error; }
-      else { output.className = "output"; output.textContent = formatContents(data.result); }
-    } catch (e) {
-      output.className = "output error"; output.textContent = "Request failed: " + e.message;
-    } finally { button.disabled = false; }
-  });
-
-  const title = el("h2", { textContent: res.name || uri });
-  title.append(el("span", { className: "badge", textContent: isTemplate ? "template" : "resource" }));
-  return el("section", { className: "tool" },
-    title,
-    el("p", { className: "uri", textContent: uri + (res.mimeType ? "  ·  " + res.mimeType : "") }),
-    el("p", { className: "desc", textContent: res.description || "(no description)" }),
-    form);
-}
-
-function contentText(c) {
-  if (c.type === "text") return c.text;
-  if (c.type === "image" || c.type === "audio") return `[${c.type} ${c.mimeType}, ${c.data.length} base64 chars]`;
-  if (c.type === "resource") return c.resource.text ?? `[resource ${c.resource.uri}]`;
-  if (c.type === "resource_link") return `[link ${c.uri}]`;
-  return JSON.stringify(c, null, 2);
-}
-
-function renderPrompt(prompt) {
-  const args = prompt.arguments || [];
-  const form = el("form");
-  if (!args.length) form.append(el("p", { className: "none", textContent: "This prompt takes no arguments." }));
-  for (const a of args) {
-    const hint = [a.required ? "required" : "optional", a.description].filter(Boolean).join(" · ");
-    form.append(el("div", { className: "field" },
-      el("label", {}, a.name + " ", el("span", { className: "hint", textContent: "(" + hint + ")" })),
-      Object.assign(el("textarea", { rows: 2 }), { name: a.name })));
-  }
-  const button = el("button", { type: "submit", textContent: "Get prompt" });
-  const output = el("div", { className: "output" });
-  form.append(el("div", { className: "actions" }, button),
-    el("div", { className: "field" }, el("div", { className: "output-label", textContent: "Messages" }), output));
-
-  form.addEventListener("submit", async (ev) => {
-    ev.preventDefault();
-    const values = {};
-    const missing = [];
-    for (const a of args) {
-      const v = form.querySelector(`[name="${CSS.escape(a.name)}"]`).value;
-      if (v !== "") values[a.name] = v; else if (a.required) missing.push(a.name);
-    }
-    if (missing.length) {
-      output.className = "output error"; output.textContent = "Please fill in: " + missing.join(", "); return;
-    }
-    button.disabled = true; output.className = "output"; output.textContent = "Getting prompt…";
-    try {
-      const r = await fetch("/api/prompt", { method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name: prompt.name, arguments: values }) });
-      const data = await r.json();
-      output.textContent = "";
-      if (!data.ok) { output.className = "output error"; output.textContent = data.error; return; }
-      output.className = "output";
-      if (data.result.description) output.append(el("p", { className: "none", textContent: data.result.description }));
-      for (const m of data.result.messages || [])
-        output.append(el("div", { className: "msg " + m.role },
-          el("div", { className: "role", textContent: m.role }),
-          el("div", { textContent: contentText(m.content) })));
-      if (!(data.result.messages || []).length) output.textContent = "(no messages)";
-    } catch (e) {
-      output.className = "output error"; output.textContent = "Request failed: " + e.message;
-    } finally { button.disabled = false; }
-  });
-
-  return el("section", { className: "tool" },
-    el("h2", { textContent: prompt.name }),
-    el("p", { className: "desc", textContent: prompt.description || "(no description)" }),
-    form);
-}
-
-const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
-
-fetch("/api/tools").then(r => r.json()).then(data => {
-  const resources = data.resources || [], templates = data.resourceTemplates || [];
-  document.getElementById("summary").textContent =
-    `${plural(data.tools.length, "tool")}, ${plural(resources.length, "resource")}, ` +
-    `${plural(templates.length, "resource template")}, ${plural((data.prompts || []).length, "prompt")}`;
-  const tools = document.getElementById("tools");
-  for (const t of data.tools) tools.append(renderTool(t));
-  if (!data.tools.length) tools.append(el("p", { className: "none", textContent: "This server has no tools." }));
-  const box = document.getElementById("resources");
-  for (const r of resources) box.append(renderResource(r, false));
-  for (const t of templates) box.append(renderResource(t, true));
-  if (!resources.length && !templates.length)
-    box.append(el("p", { className: "none", textContent: "This server has no resources." }));
-  const pbox = document.getElementById("prompts");
-  for (const p of data.prompts || []) pbox.append(renderPrompt(p));
-  if (!(data.prompts || []).length)
-    pbox.append(el("p", { className: "none", textContent: "This server has no prompts." }));
-}).catch(e => { document.getElementById("summary").textContent = "Could not load tools: " + e.message; });
-</script>
-</body>
-</html>
-"""
-
-
 # ---------------------------------------------------------------------------
 
 # Ctrl+C, a stop button and a closed terminal. Windows has no SIGHUP.
@@ -793,6 +452,10 @@ def _raise_interrupt(signum, frame):
 
 def main() -> None:
     options = parse_args(sys.argv[1:])
+    try:
+        page_template = PAGE_TEMPLATE_FILE.read_text(encoding="utf-8")
+    except OSError as exc:
+        sys.exit(f"Could not read the web page template {PAGE_TEMPLATE_FILE}: {exc.strerror}")
     server_name = os.path.basename(options.script) if options.script else options.url
 
     for stop_signal in STOP_SIGNALS:
@@ -807,21 +470,21 @@ def main() -> None:
             sys.exit(f"Could not connect to {server_name}: {describe_error(exc)}")
         if conn.url:
             print(f"Connected to {conn.url}")
-        serve(conn, server_name, options.port)
+        serve(conn, server_name, options.port, page_template)
     except KeyboardInterrupt:
         print("\nStopping ...")
     finally:
         conn.close()
 
 
-def serve(conn: MCPConnection, server_name: str, port: int) -> None:
+def serve(conn: MCPConnection, server_name: str, port: int, page_template: str) -> None:
     """Print what the server offers, then run the web page until interrupted."""
     print(f"Found {len(conn.tools)} tool(s):")
     for tool in conn.tools:
         print(f"  - {tool['name']}: {tool.get('description', '')}")
         print(f"      input schema: {json.dumps(tool.get('inputSchema', {}))}")
 
-    httpd = ThreadingHTTPServer(("localhost", port), make_handler(conn, server_name))
+    httpd = ThreadingHTTPServer(("localhost", port), make_handler(conn, server_name, page_template))
     print(f"Found {len(conn.resources)} resource(s) and {len(conn.resource_templates)} template(s):")
     for res in conn.resources:
         print(f"  - {res['uri']}: {res.get('description', '')}")
