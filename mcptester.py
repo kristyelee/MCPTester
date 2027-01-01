@@ -383,6 +383,13 @@ def _dump(model: Any) -> dict[str, Any]:
 
 # ---------------------------------------------------------------------------
 # Web server
+# Handler::do_GET(self)
+#     Initially build and populate the webpage with
+#     list of tools, list of resources, and list of prompts
+# Handler::do_POST(self)
+#     Perform the "call_tool", "read_resource", and "get_prompt" actions.
+#     Connect to the MCP server through the MCPConnection object "conn"
+#     Send the result back to update the web page.
 # ---------------------------------------------------------------------------
 
 def make_handler(conn: MCPConnection, server_name: str, page_template: str):
@@ -465,11 +472,14 @@ def main() -> None:
     conn = MCPConnection(options)
     try:
         try:
+            # Start the connection with the MCP server
+            # Get the list of tools, list of resources, and list of prompts
             conn.start()
         except Exception as exc:
             sys.exit(f"Could not connect to {server_name}: {describe_error(exc)}")
         if conn.url:
             print(f"Connected to {conn.url}")
+        # Start the web server.     
         serve(conn, server_name, options.port, page_template)
     except KeyboardInterrupt:
         print("\nStopping ...")
