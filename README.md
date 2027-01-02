@@ -17,15 +17,24 @@ Install [uv](https://docs.astral.sh/uv/), then from this folder:
 uv run mcptester.py --stdio mcpserver.py
 ```
 
-Open http://localhost:8088. The page has two panels: prompts and resources on
-the left, tools on the right (they stack on a narrow window). The page is titled "MCP Server mcpserver.py" and
-shows, for every tool, its name, description, one input box per argument, a
-Call button and a Result box. Below that, the Resources section lists the
-server's resources and resource templates with their URI and description, a
-Read button and a Contents box. Templates such as `greeting://{name}` get one
-input box per parameter. The Prompts section lists each prompt with one input
-box per argument (marked required or optional), a Get prompt button, and the
-returned messages shown with their role (user or assistant).
+Open http://localhost:8088. The page is titled "MCP Server mcpserver.py" and has
+three panels from top to bottom: Resources, Prompts and Tools. Each panel has a
+drop-down list on the left. Select an item there, and it opens on the right (the
+two columns stack on a narrow window):
+
+- **Resources**: the URI and description, a Read button and a Contents box.
+  Resource templates are in the same list under their own heading. Templates
+  such as `greeting://{name}` get one input box per parameter.
+- **Prompts**: the description, one input box per argument (marked required or
+  optional), a Get prompt button, and the returned messages shown with their
+  role (user or assistant).
+- **Tools**: the description, one input box per argument, a Call button and a
+  Result box.
+
+What you typed and the last result stay in place when you switch to another item
+and back. Reloading the page clears them.
+
+Notes:
 
 - `mcpserver.py` is a **sample** server with tools (add, multiply, greet,
   word_count, current_time), resources (`config://app`, `notes://welcome`), a
@@ -91,5 +100,5 @@ or `from mcp.server.fastmcp import FastMCP`. mcp 2.x renamed FastMCP to
 - `page_template.html`: the web page (HTML, CSS and JavaScript). Keep it next to `mcptester.py`, and restart MCPTester after editing it. `__TITLE__` is replaced with the page title
 - `mcpserver.py`: sample MCP server
 - `Sample-MCP-Servers/mcp_server.py`: a document MCP server from the Claude Academy MCP course (tools, resources and a prompt). Try it with `uv run mcptester.py --stdio Sample-MCP-Servers/mcp_server.py`
-- `SAV/`: `mcptester.py`, `mcpserver.py` and `Sample-MCP-Servers/mcp_server.py` as they were before the transport options
+- `SAV/`: `mcptester.py`, `mcpserver.py` and `Sample-MCP-Servers/mcp_server.py` as they were before the transport options, and `page_template_two_columns.html`, the web page as it was before the three panels
 - `pyproject.toml`, `uv.lock`: project and dependencies (`mcp`)
