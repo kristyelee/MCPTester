@@ -1,14 +1,14 @@
 # Author: Kristy Lee
 # Generated with Claude Code 2.1.358 (Claude Opus 5.6)
 
-"""SAMPLE MCP server for trying out MCPTester.
+"""SAMPLE MCP server for trying out MCPObserver.
 
-Replace this with your own MCP server program, or point mcptester.py at any
+Replace this with your own MCP server program, or point mcpobserver.py at any
 other server script. Run it through the tester with:
 
-    uv run mcptester.py --stdio mcpserver.py
+    uv run mcpobserver.py --stdio mcpserver.py
 
-For the HTTP transports, start it on its own first and then run MCPTester with
+For the HTTP transports, start it on its own first and then run MCPObserver with
 the same option and address:
 
     uv run mcpserver.py --stdio                    (the default)
@@ -73,7 +73,7 @@ def current_time() -> str:
 @mcp.resource("config://app", mime_type="application/json")
 def app_config() -> str:
     """Sample app settings, returned as JSON."""
-    return '{"app": "MCPTester sample", "version": "1.0", "debug": false}'
+    return '{"app": "MCPObserver sample", "version": "1.0", "debug": false}'
 
 
 @mcp.resource("notes://welcome", mime_type="text/plain")
@@ -117,7 +117,7 @@ def local_certificate() -> tuple[Path, Path]:
     """Return (certificate, key) for https on localhost, making them if needed.
 
     The certificate is self-signed and only valid for this computer.
-    mcptester.py trusts it; browsers and other MCP clients do not.
+    mcpobserver.py trusts it; browsers and other MCP clients do not.
     """
     from cryptography import x509
     from cryptography.hazmat.primitives import hashes, serialization
@@ -131,7 +131,7 @@ def local_certificate() -> tuple[Path, Path]:
             return cert_file, key_file
 
     key = ec.generate_private_key(ec.SECP256R1())
-    name = x509.Name([x509.NameAttribute(x509.NameOID.COMMON_NAME, "MCPTester localhost")])
+    name = x509.Name([x509.NameAttribute(x509.NameOID.COMMON_NAME, "MCPObserver localhost")])
     local_names = [x509.DNSName("localhost")] + [
         x509.IPAddress(ipaddress.ip_address(host)) for host in LOCAL_HOSTS[1:]
     ]

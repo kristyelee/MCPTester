@@ -110,14 +110,14 @@ def format_document(
 
 DEFAULT_ADDRESS = "https://localhost:8000"
 LOCAL_HOSTS = ("localhost", "127.0.0.1", "::1")
-CERT_FOLDER = Path(__file__).resolve().parent.parent / ".certs"  # shared with mcptester.py
+CERT_FOLDER = Path(__file__).resolve().parent.parent / ".certs"  # shared with mcpobserver.py
 
 
 def local_certificate() -> tuple[Path, Path]:
     """Return (certificate, key) for https on localhost, making them if needed.
 
     The certificate is self-signed and only valid for this computer.
-    mcptester.py trusts it; browsers and other MCP clients do not.
+    mcpobserver.py trusts it; browsers and other MCP clients do not.
     """
     from cryptography import x509
     from cryptography.hazmat.primitives import hashes, serialization
@@ -131,7 +131,7 @@ def local_certificate() -> tuple[Path, Path]:
             return cert_file, key_file
 
     key = ec.generate_private_key(ec.SECP256R1())
-    name = x509.Name([x509.NameAttribute(x509.NameOID.COMMON_NAME, "MCPTester localhost")])
+    name = x509.Name([x509.NameAttribute(x509.NameOID.COMMON_NAME, "MCPObserver localhost")])
     local_names = [x509.DNSName("localhost")] + [
         x509.IPAddress(ipaddress.ip_address(host)) for host in LOCAL_HOSTS[1:]
     ]

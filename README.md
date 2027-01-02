@@ -1,4 +1,4 @@
-# MCPTester
+# MCPObserver
 
 Author: Kristy Lee
 
@@ -14,7 +14,7 @@ read each resource.
 Install [uv](https://docs.astral.sh/uv/), then from this folder:
 
 ```
-uv run mcptester.py --stdio mcpserver.py
+uv run mcpobserver.py --stdio mcpserver.py
 ```
 
 Open http://localhost:8088. The page is titled "MCP Server mcpserver.py" and has
@@ -52,16 +52,16 @@ Choose one. There is no default:
 
 | Option | Transport |
 | --- | --- |
-| `--stdio <server script>` | stdio. MCPTester starts the script itself |
+| `--stdio <server script>` | stdio. MCPObserver starts the script itself |
 | `--mcp <url>:<port_id>` | Streamable HTTP, to a server that is already running |
 | `--sse <url>:<port_id>` | HTTP+SSE, to a server that is already running |
 
 ```
-uv run mcptester.py --stdio mcpserver.py
-uv run mcptester.py --mcp http://localhost:5000
-uv run mcptester.py --sse http://localhost:5000
-uv run mcptester.py --mcp
-uv run mcptester.py --sse
+uv run mcpobserver.py --stdio mcpserver.py
+uv run mcpobserver.py --mcp http://localhost:5000
+uv run mcpobserver.py --sse http://localhost:5000
+uv run mcpobserver.py --mcp
+uv run mcpobserver.py --sse
 ```
 
 Without an address, `--mcp` and `--sse` use `https://localhost:8000`.
@@ -70,8 +70,8 @@ The sample servers take the same options, so you can start one first. They use
 stdio if no option is given:
 
 ```
-uv run mcpserver.py --mcp http://localhost:5000     (first terminal)
-uv run mcptester.py --mcp http://localhost:5000     (second terminal)
+uv run mcpserver.py --mcp http://localhost:5000       (first terminal)
+uv run mcpobserver.py --mcp http://localhost:5000     (second terminal)
 ```
 
 - Add `port.id=<n>` to change the web page's port. It must differ from the MCP
@@ -80,10 +80,10 @@ uv run mcptester.py --mcp http://localhost:5000     (second terminal)
 - On a Mac, AirPlay Receiver may already use port 5000. If so, use another port
   or turn it off in System Settings.
 - `https` on localhost: the sample servers make a self-signed certificate in
-  `.certs/` the first time. MCPTester trusts it, but browsers and other MCP
+  `.certs/` the first time. MCPObserver trusts it, but browsers and other MCP
   clients do not. Use `http://localhost:8000` for those.
 - Most other local servers only answer `http`. If you did not type `https://`
-  yourself, MCPTester switches to `http` for a local server that does not
+  yourself, MCPObserver switches to `http` for a local server that does not
   answer `https`, and says so.
 
 ## MCP package version
@@ -91,14 +91,14 @@ uv run mcptester.py --mcp http://localhost:5000     (second terminal)
 The project pins `mcp` 1.x (`mcp>=1.26,<2`), because most example servers,
 including class examples, use the 1.x import `from mcp.server import FastMCP`
 or `from mcp.server.fastmcp import FastMCP`. mcp 2.x renamed FastMCP to
-`MCPServer`, which breaks those servers. `mcptester.py` and the sample
+`MCPServer`, which breaks those servers. `mcpobserver.py` and the sample
 `mcpserver.py` work with either version.
 
 ## Files
 
-- `mcptester.py`: the MCP client and web server
-- `page_template.html`: the web page (HTML, CSS and JavaScript). Keep it next to `mcptester.py`, and restart MCPTester after editing it. `__TITLE__` is replaced with the page title
+- `mcpobserver.py`: the MCP client and web server
+- `page_template.html`: the web page (HTML, CSS and JavaScript). Keep it next to `mcpobserver.py`, and restart MCPObserver after editing it. `__TITLE__` is replaced with the page title
 - `mcpserver.py`: sample MCP server
-- `Sample-MCP-Servers/mcp_server.py`: a document MCP server from the Claude Academy MCP course (tools, resources and a prompt). Try it with `uv run mcptester.py --stdio Sample-MCP-Servers/mcp_server.py`
-- `SAV/`: `mcptester.py`, `mcpserver.py` and `Sample-MCP-Servers/mcp_server.py` as they were before the transport options, and `page_template_two_columns.html`, the web page as it was before the three panels
+- `Sample-MCP-Servers/mcp_server.py`: a document MCP server from the Claude Academy MCP course (tools, resources and a prompt). Try it with `uv run mcpobserver.py --stdio Sample-MCP-Servers/mcp_server.py`
+- `SAV/`: `mcptester.py` (the earlier name of `mcpobserver.py`), `mcpserver.py` and `Sample-MCP-Servers/mcp_server.py` as they were before the transport options, and `page_template_two_columns.html`, the web page as it was before the three panels
 - `pyproject.toml`, `uv.lock`: project and dependencies (`mcp`)

@@ -374,7 +374,7 @@ wheels = [
 ]
 
 [[package]]
-name = "mcptester"
+name = "mcpobserver"
 version = "0.1.0"
 source = { virtual = "." }
 dependencies = [
