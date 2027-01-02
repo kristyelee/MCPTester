@@ -1,7 +1,7 @@
 # Author: Kristy Lee
 # Generated with Claude Code 2.1.358 (Claude Opus 5.6)
 
-"""MCPTester: a small web client for trying out the tools of an MCP server.
+"""MCPObserver: a small web client for trying out the tools of an MCP server.
 
 It connects to an MCP server, reads its list of tools (name, description and
 input JSON schema), its resources and resource templates, and its prompts, and
@@ -9,11 +9,11 @@ serves a web page on http://localhost:<port> where every tool can be called,
 every resource read and every prompt fetched.
 
 Usage:
-    uv run mcptester.py --stdio mcpserver.py           (starts the server script)
-    uv run mcptester.py --mcp http://localhost:5000    (Streamable HTTP)
-    uv run mcptester.py --sse http://localhost:5000    (HTTP+SSE)
-    uv run mcptester.py --mcp                          (https://localhost:8000)
-    uv run mcptester.py --sse                          (https://localhost:8000)
+    uv run mcpobserver.py --stdio mcpserver.py           (starts the server script)
+    uv run mcpobserver.py --mcp http://localhost:5000    (Streamable HTTP)
+    uv run mcpobserver.py --sse http://localhost:5000    (HTTP+SSE)
+    uv run mcpobserver.py --mcp                          (https://localhost:8000)
+    uv run mcpobserver.py --sse                          (https://localhost:8000)
 
 With --mcp and --sse, the server must already be running at the address.
 Add port.id=<n> to change the web page's port, which is 8088 otherwise.
@@ -64,9 +64,9 @@ PAGE_TEMPLATE_FILE = Path(__file__).with_name("page_template.html")  # the web p
 # ---------------------------------------------------------------------------
 
 USAGE = """\
-usage: uv run mcptester.py --stdio <mcp_server_script.py> [port.id=8088] [server args...]
-       uv run mcptester.py --mcp [<url>:<port_id>] [port.id=8088]
-       uv run mcptester.py --sse [<url>:<port_id>] [port.id=8088]
+usage: uv run mcpobserver.py --stdio <mcp_server_script.py> [port.id=8088] [server args...]
+       uv run mcpobserver.py --mcp [<url>:<port_id>] [port.id=8088]
+       uv run mcpobserver.py --sse [<url>:<port_id>] [port.id=8088]
 
   --stdio  start the MCP server script and use stdio
   --mcp    use Streamable HTTP with a server that is already running
@@ -163,7 +163,7 @@ def parse_args(argv: list[str]) -> Options:
             if others:
                 raise ValueError(
                     f"{flag} takes only an address, not: {' '.join(others)}\n"
-                    "The server must already be running; MCPTester starts scripts only with --stdio"
+                    "The server must already be running; MCPObserver starts scripts only with --stdio"
                 )
             options.url, options.scheme_assumed = server_url(
                 address or f"localhost:{DEFAULT_SERVER_PORT}", options.transport
@@ -267,7 +267,7 @@ class MCPConnection:
         if (self.options.scheme_assumed and urlsplit(self.url).hostname in LOCAL_HOSTS
                 and not speaks_tls(self.url)):
             self.url = self.url.replace("https://", "http://", 1)
-            print(f"The server does not answer https, so MCPTester uses {self.url}")
+            print(f"The server does not answer https, so MCPObserver uses {self.url}")
 
     def _open_transport(self):
         """The mcp client for the chosen transport, as an async context manager."""

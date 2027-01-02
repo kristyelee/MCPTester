@@ -1,5 +1,5 @@
 [project]
-name = "mcptester"
+name = "mcpobserver"
 version = "0.1.0"
 description = "Web client for testing MCP server tools"
 readme = "README.md"
