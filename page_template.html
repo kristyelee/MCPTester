@@ -10,13 +10,16 @@
   header { background: #1f3a5f; color: #fff; padding: 8px 16px; display: flex; align-items: baseline; gap: 14px; }
   header h1 { margin: 0; font-size: 18px; }
   header p { margin: 0; opacity: .75; font-size: 12px; }
-  main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px;
-    max-width: 1500px; margin: 0 auto 12px; padding: 0 12px; align-items: start; }
-  @media (max-width: 900px) { main { grid-template-columns: minmax(0, 1fr); gap: 0; } }
+  main { max-width: 1500px; margin: 12px auto; padding: 0 12px; }
+  /* Three panels from top to bottom. Each has its drop-down list on the left
+     and the selected item on the right. */
+  .panel { display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: 14px; align-items: start;
+    background: #e8eef7; border: 1px solid #b9c8dd; border-radius: 8px; padding: 10px 12px; margin-bottom: 12px; }
+  @media (max-width: 700px) { .panel { grid-template-columns: minmax(0, 1fr); gap: 8px; } }
   @media (max-width: 520px) { .field { grid-template-columns: minmax(0, 1fr); gap: 2px; } .actions { margin-left: 0; } }
   h2.section { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: #34496a;
-    margin: 10px 0 5px; font-family: system-ui, sans-serif; }
-  .tool { background: #fff; border: 1px solid #c3d0e2; border-radius: 6px; padding: 7px 10px; margin-bottom: 6px; }
+    margin: 0 0 6px; font-family: system-ui, sans-serif; }
+  .tool { background: #fff; border: 1px solid #c3d0e2; border-radius: 6px; padding: 7px 10px; }
   .tool h2 { margin: 0; font-size: 14px; font-family: ui-monospace, monospace; }
   .desc { margin: 0 0 5px; color: #4a5263; white-space: pre-wrap; font-size: 12px; }
   /* Two-column rows: label on the left, input or output box on the right. */
@@ -43,22 +46,34 @@
   .msg.user { border-color: #2f6fed; } .msg.assistant { border-color: #1e9e6a; }
   .role { font-family: system-ui, sans-serif; font-size: 10px; font-weight: 700; text-transform: uppercase;
     letter-spacing: .05em; color: #6b7385; }
+  .detail > .none { margin: 0; padding: 12px; border: 1px dashed #b9c8dd; border-radius: 6px; }
   .none { color: #6b7385; font-style: italic; font-size: 12px; }
 </style>
 </head>
 <body>
 <header><h1>__TITLE__</h1><p id="summary">Loading tools…</p></header>
 <main>
-  <div class="panel" id="left-panel">
-    <h2 class="section">Prompts</h2>
-    <div id="prompts"></div>
-    <h2 class="section">Resources</h2>
-    <div id="resources"></div>
-  </div>
-  <div class="panel" id="right-panel">
-    <h2 class="section">Tools</h2>
-    <div id="tools"></div>
-  </div>
+  <section class="panel" id="resources">
+    <div class="picker">
+      <h2 class="section"><label for="resources-select">Resources</label></h2>
+      <select id="resources-select" autocomplete="off" disabled></select>
+    </div>
+    <div class="detail"></div>
+  </section>
+  <section class="panel" id="prompts">
+    <div class="picker">
+      <h2 class="section"><label for="prompts-select">Prompts</label></h2>
+      <select id="prompts-select" autocomplete="off" disabled></select>
+    </div>
+    <div class="detail"></div>
+  </section>
+  <section class="panel" id="tools">
+    <div class="picker">
+      <h2 class="section"><label for="tools-select">Tools</label></h2>
+      <select id="tools-select" autocomplete="off" disabled></select>
+    </div>
+    <div class="detail"></div>
+  </section>
 </main>
 <script>
 const el = (tag, props = {}, ...kids) => {
@@ -317,23 +332,65 @@ function renderPrompt(prompt) {
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
+// Fill one panel's drop-down list and show the selected item beside it.
+// groups: [{ label, items: [{ name, render }] }]. Group labels appear in the
+// list only when there is more than one group.
+function setupPanel(id, word, groups) {
+  const panel = document.getElementById(id);
+  const select = panel.querySelector("select");
+  const detail = panel.querySelector(".detail");
+  const message = text => el("p", { className: "none", textContent: text });
+  groups = groups.filter(g => g.items.length);
+  const items = groups.flatMap(g => g.items);
+  if (!items.length) {
+    select.append(el("option", { value: "", textContent: `No ${word}s` }));
+    detail.replaceChildren(message(`This server has no ${word}s.`));
+    return;
+  }
+
+  select.append(el("option", { value: "", textContent: `Select a ${word}…` }));
+  let index = 0;
+  for (const g of groups) {
+    const options = g.items.map(item => el("option", { value: String(index++), textContent: item.name }));
+    if (groups.length > 1) {
+      const group = el("optgroup", { label: g.label });
+      group.append(...options);
+      select.append(group);
+    } else select.append(...options);
+  }
+
+  // Each item is built once, so its inputs and result are still there when
+  // the user switches to another item and back.
+  const built = new Map();
+  const show = () => {
+    if (select.value === "") {
+      detail.replaceChildren(message(`Select a ${word} from the list to see it here.`));
+      return;
+    }
+    if (!built.has(select.value)) built.set(select.value, items[Number(select.value)].render());
+    detail.replaceChildren(built.get(select.value));
+  };
+  select.addEventListener("change", show);
+  select.disabled = false;
+  show();
+}
+
 fetch("/api/tools").then(r => r.json()).then(data => {
   const resources = data.resources || [], templates = data.resourceTemplates || [];
   document.getElementById("summary").textContent =
     `${plural(data.tools.length, "tool")}, ${plural(resources.length, "resource")}, ` +
     `${plural(templates.length, "resource template")}, ${plural((data.prompts || []).length, "prompt")}`;
-  const tools = document.getElementById("tools");
-  for (const t of data.tools) tools.append(renderTool(t));
-  if (!data.tools.length) tools.append(el("p", { className: "none", textContent: "This server has no tools." }));
-  const box = document.getElementById("resources");
-  for (const r of resources) box.append(renderResource(r, false));
-  for (const t of templates) box.append(renderResource(t, true));
-  if (!resources.length && !templates.length)
-    box.append(el("p", { className: "none", textContent: "This server has no resources." }));
-  const pbox = document.getElementById("prompts");
-  for (const p of data.prompts || []) pbox.append(renderPrompt(p));
-  if (!(data.prompts || []).length)
-    pbox.append(el("p", { className: "none", textContent: "This server has no prompts." }));
+  setupPanel("resources", "resource", [
+    { label: "Resources", items: resources.map(r => ({ name: r.name || r.uri, render: () => renderResource(r, false) })) },
+    { label: "Resource templates",
+      items: templates.map(t => ({ name: t.name || t.uriTemplate, render: () => renderResource(t, true) })) },
+  ]);
+  setupPanel("prompts", "prompt", [
+    { label: "Prompts", items: (data.prompts || []).map(p => ({ name: p.name, render: () => renderPrompt(p) })) },
+  ]);
+  setupPanel("tools", "tool", [
+    { label: "Tools", items: data.tools.map(t => ({ name: t.name, render: () => renderTool(t) })) },
+  ]);
 }).catch(e => { document.getElementById("summary").textContent = "Could not load tools: " + e.message; });
 </script>
 </body>
